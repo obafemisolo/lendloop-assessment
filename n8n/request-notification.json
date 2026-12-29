@@ -1,0 +1,81 @@
+{
+  "name": "LendLoop | Request notification",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lendloop-request",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "signed-request",
+      "name": "Signed request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "webhookId": "lendloop-request"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst crypto = require('crypto');\nconst secret = $env.AUTOMATION_SECRET;\nif (!secret || secret.length < 32) throw new Error('Automation secret missing');\nconst sign = (data) => {const payload=JSON.stringify({...data,ts:Date.now()});return {payload,signature:crypto.createHmac('sha256',secret).update(payload).digest('hex')};};\nconst verify = (envelope, op) => {\n if (!envelope || typeof envelope.payload !== 'string' || envelope.payload.length > 16384 || typeof envelope.signature !== 'string' || !/^[a-f0-9]{64}$/.test(envelope.signature)) throw new Error('Invalid envelope');\n const supplied=Buffer.from(envelope.signature,'hex'), expected=crypto.createHmac('sha256',secret).update(envelope.payload).digest();\n if (!crypto.timingSafeEqual(supplied,expected)) throw new Error('Invalid signature');\n const data=JSON.parse(envelope.payload);\n if (data.op!==op || typeof data.ts!=='number' || Math.abs(Date.now()-data.ts)>300000) throw new Error('Invalid operation or stale timestamp');\n return data;\n};\n\nconst data=verify($input.first().json.body,'notify');\nif (typeof data.eventId!=='string'||!data.eventId.startsWith('request:')||!['lender','borrower'].includes(data.recipientRole)||!['requested','approved','declined','returned'].includes(data.status)) throw new Error('Invalid event');\n// The acknowledge mutation logs the mock notification exactly once, associated with the loan and recipient role.\nreturn [{json:sign({op:'ack',eventId:data.eventId})}];\n"
+      },
+      "id": "verify-and-prepare-mock-notice",
+      "name": "Verify and prepare mock notice",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [240, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONVEX_SITE_URL + '/automation/ack' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "write-back-mock-notification",
+      "name": "Write back mock notification",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 0],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    }
+  ],
+  "connections": {
+    "Signed request": {
+      "main": [
+        [
+          {
+            "node": "Verify and prepare mock notice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify and prepare mock notice": {
+      "main": [
+        [
+          {
+            "node": "Write back mock notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Etc/UTC",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all"
+  },
+  "pinData": {}
+}

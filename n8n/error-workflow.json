@@ -1,0 +1,44 @@
+{
+  "name": "LendLoop | Automation error alert",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "workflow-error",
+      "name": "Workflow error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d=$input.first().json; console.error('LendLoop automation failed', {workflowId:d.workflow?.id??'unknown',executionId:d.execution?.id??'unknown'});return [{json:{failed:true}}];"
+      },
+      "id": "log-safe-failure",
+      "name": "Log safe failure",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [240, 0]
+    }
+  ],
+  "connections": {
+    "Workflow error": {
+      "main": [
+        [
+          {
+            "node": "Log safe failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Etc/UTC",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all"
+  },
+  "pinData": {}
+}

@@ -1,0 +1,138 @@
+{
+  "name": "LendLoop | Daily overdue reminders",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 8,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "every-day-at-08-utc",
+      "name": "Every day at 08 UTC",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst crypto = require('crypto');\nconst secret = $env.AUTOMATION_SECRET;\nif (!secret || secret.length < 32) throw new Error('Automation secret missing');\nconst sign = (data) => {const payload=JSON.stringify({...data,ts:Date.now()});return {payload,signature:crypto.createHmac('sha256',secret).update(payload).digest('hex')};};\nconst verify = (envelope, op) => {\n if (!envelope || typeof envelope.payload !== 'string' || envelope.payload.length > 16384 || typeof envelope.signature !== 'string' || !/^[a-f0-9]{64}$/.test(envelope.signature)) throw new Error('Invalid envelope');\n const supplied=Buffer.from(envelope.signature,'hex'), expected=crypto.createHmac('sha256',secret).update(envelope.payload).digest();\n if (!crypto.timingSafeEqual(supplied,expected)) throw new Error('Invalid signature');\n const data=JSON.parse(envelope.payload);\n if (data.op!==op || typeof data.ts!=='number' || Math.abs(Date.now()-data.ts)>300000) throw new Error('Invalid operation or stale timestamp');\n return data;\n};\nreturn [{json:sign({op:'overdue'})}];"
+      },
+      "id": "sign-overdue-query",
+      "name": "Sign overdue query",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [240, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONVEX_SITE_URL + '/automation/overdue' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "fetch-overdue-loans",
+      "name": "Fetch overdue loans",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 0],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst crypto = require('crypto');\nconst secret = $env.AUTOMATION_SECRET;\nif (!secret || secret.length < 32) throw new Error('Automation secret missing');\nconst sign = (data) => {const payload=JSON.stringify({...data,ts:Date.now()});return {payload,signature:crypto.createHmac('sha256',secret).update(payload).digest('hex')};};\nconst verify = (envelope, op) => {\n if (!envelope || typeof envelope.payload !== 'string' || envelope.payload.length > 16384 || typeof envelope.signature !== 'string' || !/^[a-f0-9]{64}$/.test(envelope.signature)) throw new Error('Invalid envelope');\n const supplied=Buffer.from(envelope.signature,'hex'), expected=crypto.createHmac('sha256',secret).update(envelope.payload).digest();\n if (!crypto.timingSafeEqual(supplied,expected)) throw new Error('Invalid signature');\n const data=JSON.parse(envelope.payload);\n if (data.op!==op || typeof data.ts!=='number' || Math.abs(Date.now()-data.ts)>300000) throw new Error('Invalid operation or stale timestamp');\n return data;\n};\n\nconst data=verify($input.first().json,'overdue-result');\nif(!Array.isArray(data.items))throw new Error('Invalid overdue result');\nreturn data.items.map(item=>{\nif(typeof item.eventId!=='string'||!item.eventId.startsWith('reminder:')||item.recipientRole!=='borrower')throw new Error('Invalid reminder');\nreturn {json:sign({op:'ack',eventId:item.eventId})};\n});\n"
+      },
+      "id": "verify-and-prepare-mock-reminders",
+      "name": "Verify and prepare mock reminders",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [720, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONVEX_SITE_URL + '/automation/ack' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "write-back-each-reminder",
+      "name": "Write back each reminder",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [960, 0],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    }
+  ],
+  "connections": {
+    "Every day at 08 UTC": {
+      "main": [
+        [
+          {
+            "node": "Sign overdue query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign overdue query": {
+      "main": [
+        [
+          {
+            "node": "Fetch overdue loans",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch overdue loans": {
+      "main": [
+        [
+          {
+            "node": "Verify and prepare mock reminders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify and prepare mock reminders": {
+      "main": [
+        [
+          {
+            "node": "Write back each reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Etc/UTC",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all"
+  },
+  "pinData": {}
+}

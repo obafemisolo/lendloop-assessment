@@ -1,0 +1,24 @@
+services:
+  n8n:
+    image: ${N8N_IMAGE:-n8nio/n8n:2.0.0}
+    ports:
+      - "127.0.0.1:5678:5678"
+    environment:
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?set N8N_ENCRYPTION_KEY}
+      AUTOMATION_SECRET: ${AUTOMATION_SECRET:?set AUTOMATION_SECRET}
+      CONVEX_SITE_URL: ${CONVEX_SITE_URL:?set CONVEX_SITE_URL}
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      NODE_FUNCTION_ALLOW_BUILTIN: "crypto"
+      N8N_RUNNERS_ENABLED: "true"
+      GENERIC_TIMEZONE: Etc/UTC
+      TZ: Etc/UTC
+      N8N_SECURE_COOKIE: "false"
+      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
+      EXECUTIONS_DATA_PRUNE: "true"
+      EXECUTIONS_DATA_MAX_AGE: "24"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - n8n_data:/home/node/.n8n
+volumes:
+  n8n_data:
